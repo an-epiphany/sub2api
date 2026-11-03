@@ -190,6 +190,7 @@ func runMainServer(rt *graceful.Runtime) {
 	if err := logger.Init(logger.OptionsFromConfig(cfg.Log)); err != nil {
 		log.Fatalf("Failed to initialize logger: %v", err)
 	}
+	defer shutdownTelemetry(initTelemetry(cfg))
 	if cfg.RunMode == config.RunModeSimple {
 		log.Println("WARNING: Running in SIMPLE mode - billing and quota checks are DISABLED")
 	}

@@ -8,5 +8,5 @@ import (
 // telemetryMiddleware wraps telemetry.Middleware in package server so router.go
 // stays free of custom imports that would conflict with upstream syncs.
 func telemetryMiddleware() gin.HandlerFunc {
-	return telemetry.Middleware()
+	return telemetry.Middleware(telemetryRequestAttributes)
 }

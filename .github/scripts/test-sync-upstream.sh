@@ -126,6 +126,86 @@ create_fixture() {
       commit_all "$seed" 'upstream source change'
       git -C "$seed" push -q upstream HEAD:main
       ;;
+    rebase-go-sum)
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/example/pkg v1.1.7/go.mod h1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=
+github.com/example/pkg v1.1.11/go.mod h1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3 h1:NmZ1PKzSTQbuGHw9DGPFomqkkLWMC+vZCkfs+FHv1Vg=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3/go.mod h1:zQrxl1YP88HQlA6i9c63DSVPFklWpGX4OWAc9bFuaH4=
+github.com/hashicorp/go-hclog v1.6.3 h1:Qr2kF+eVWjTiYmU7Y31tYlP1h0q/X3Nl3tPGdaB11/k=
+EOF
+      commit_all "$seed" 'base go.sum'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/example/pkg v1.1.7/go.mod h1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=
+github.com/example/pkg v1.1.11/go.mod h1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 h1:5VipnvEpbqr2gA2VbM+nYVbkIF28c5ZQfqCBQ5g2xfk=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0/go.mod h1:Hyl3n6Twe1hvtd9XUXDec4pTvgMSEixRuQKPTMH2bNs=
+github.com/hashicorp/go-hclog v1.6.3 h1:Qr2kF+eVWjTiYmU7Y31tYlP1h0q/X3Nl3tPGdaB11/k=
+EOF
+      commit_all "$seed" 'custom otlp deps'
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/example/pkg v1.1.7/go.mod h1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=
+github.com/example/pkg v1.1.11/go.mod h1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:ccccccccccccccccccccccccccccccccccccccccccc=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:ddddddddddddddddddddddddddddddddddddddddddd=
+github.com/hashicorp/go-hclog v1.6.3 h1:Qr2kF+eVWjTiYmU7Y31tYlP1h0q/X3Nl3tPGdaB11/k=
+EOF
+      commit_all "$seed" 'custom bump otlp deps'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/example/pkg v1.1.7/go.mod h1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=
+github.com/example/pkg v1.1.11/go.mod h1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 h1:PYKzliEgITjLJoJqbV90S0YRaG8LNAsICH6fp6MApC0=
+github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3 h1:NmZ1PKzSTQbuGHw9DGPFomqkkLWMC+vZCkfs+FHv1Vg=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3/go.mod h1:zQrxl1YP88HQlA6i9c63DSVPFklWpGX4OWAc9bFuaH4=
+github.com/hashicorp/go-hclog v1.6.3 h1:Qr2kF+eVWjTiYmU7Y31tYlP1h0q/X3Nl3tPGdaB11/k=
+EOF
+      commit_all "$seed" 'upstream 0.1.163'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
+    rebase-go-sum-hash-mismatch)
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+EOF
+      commit_all "$seed" 'base go.sum'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.4 h1:customhash111111111111111111111111111111111=
+EOF
+      commit_all "$seed" 'custom websocket hash'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.sum" <<'EOF'
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.4 h1:upstreamhash2222222222222222222222222222222=
+EOF
+      commit_all "$seed" 'upstream websocket hash'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
     *)
       printf 'unknown fixture mode: %s\n' "$mode" >&2
       return 1
@@ -315,6 +395,38 @@ test_rebase_version_conflict() {
 
 test_source_conflict_fails() {
   create_fixture source-conflict source-conflict
+  assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
+}
+
+test_rebase_go_sum_conflict() {
+  local output
+  local custom_sha
+  local actual_sum
+  local expected_sum
+
+  create_fixture rebase-go-sum rebase-go-sum
+  output="$TMP_ROOT/rebase-go-sum-output"
+  run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test >"$output"
+
+  custom_sha=$(value_for prepared_custom_sha "$output")
+  actual_sum=$(git -C "$FIXTURE_RUNNER" show "$custom_sha:backend/go.sum")
+  expected_sum=$(cat <<'EOF'
+github.com/example/pkg v1.1.7/go.mod h1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=
+github.com/example/pkg v1.1.11/go.mod h1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 h1:PYKzliEgITjLJoJqbV90S0YRaG8LNAsICH6fp6MApC0=
+github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:ccccccccccccccccccccccccccccccccccccccccccc=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:ddddddddddddddddddddddddddddddddddddddddddd=
+github.com/hashicorp/go-hclog v1.6.3 h1:Qr2kF+eVWjTiYmU7Y31tYlP1h0q/X3Nl3tPGdaB11/k=
+EOF
+)
+  assert_eq "$expected_sum" "$actual_sum"
+}
+
+test_rebase_go_sum_hash_mismatch_fails() {
+  create_fixture rebase-go-sum-hash-mismatch rebase-go-sum-hash-mismatch
   assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
 }
 
@@ -564,6 +676,8 @@ test_normal_preparation
 test_missing_release_tag_fails
 test_merge_version_conflict
 test_rebase_version_conflict
+test_rebase_go_sum_conflict
+test_rebase_go_sum_hash_mismatch_fails
 test_source_conflict_fails
 test_atomic_publication
 test_tag_release_notes_round_trip

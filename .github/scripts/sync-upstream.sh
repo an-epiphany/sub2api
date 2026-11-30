@@ -3,6 +3,7 @@
 set -euo pipefail
 
 VERSION_FILE=backend/cmd/server/VERSION
+GO_SUM_FILE=backend/go.sum
 MAIN_BRANCH=main
 CUSTOM_BRANCH=custom-main
 CUSTOM_SUFFIX=custom1
@@ -155,6 +156,156 @@ only_version_conflicted() {
   [[ $conflicts == "$VERSION_FILE" ]]
 }
 
+resolve_go_sum_conflict() {
+  local tmp_dir
+  local merge_status=0
+  local status=0
+
+  git cat-file -e ":1:${GO_SUM_FILE}" 2>/dev/null || return 1
+  git cat-file -e ":2:${GO_SUM_FILE}" 2>/dev/null || return 1
+  git cat-file -e ":3:${GO_SUM_FILE}" 2>/dev/null || return 1
+
+  tmp_dir=$(mktemp -d)
+  if ! git show ":1:${GO_SUM_FILE}" >"$tmp_dir/base" \
+      || ! git show ":2:${GO_SUM_FILE}" >"$tmp_dir/ours" \
+      || ! git show ":3:${GO_SUM_FILE}" >"$tmp_dir/theirs"; then
+    rm -rf "$tmp_dir"
+    return 1
+  fi
+
+  cp "$tmp_dir/ours" "$tmp_dir/merged"
+  set +e
+  git merge-file --diff3 "$tmp_dir/merged" "$tmp_dir/base" "$tmp_dir/theirs" >&2
+  merge_status=$?
+  set -e
+  if (( merge_status < 0 || merge_status > 127 )); then
+    rm -rf "$tmp_dir"
+    return 1
+  fi
+
+  python3 - "$tmp_dir/merged" "$GO_SUM_FILE" <<'PY' || status=$?
+import re
+import sys
+
+merged_path, out_path = sys.argv[1], sys.argv[2]
+SEMVER_RE = re.compile(
+    r'^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$'
+)
+
+
+def parse_line(line):
+    parts = line.split()
+    if len(parts) != 3 or ':' not in parts[2]:
+        raise SystemExit(f'error: malformed go.sum line: {line!r}')
+    return parts[0], parts[1], parts[2]
+
+
+def semver_key(ver_field):
+    is_gomod = 1 if ver_field.endswith('/go.mod') else 0
+    ver = ver_field[:-7] if is_gomod else ver_field
+    match = SEMVER_RE.match(ver)
+    if not match:
+        return (1, ver, is_gomod)
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    pre = match.group(4)
+    if pre is None:
+        pre_key = (1, ())
+    else:
+        segs = []
+        for seg in pre.split('.'):
+            if seg.isdigit():
+                segs.append((0, int(seg), ''))
+            else:
+                segs.append((1, 0, seg))
+        pre_key = (0, tuple(segs))
+    return (0, major, minor, patch, pre_key, is_gomod, ver)
+
+
+def sort_key(line):
+    mod, ver, digest = parse_line(line)
+    return (mod, semver_key(ver), digest)
+
+
+with open(merged_path, 'r', encoding='utf-8') as f:
+    lines = f.read().splitlines()
+
+out = []
+i = 0
+n = len(lines)
+while i < n:
+    line = lines[i]
+    if line.startswith('<<<<<<<'):
+        i += 1
+        ours, base, theirs = [], [], []
+        while i < n and not lines[i].startswith('|||||||'):
+            ours.append(lines[i])
+            i += 1
+        if i >= n:
+            raise SystemExit('error: malformed diff3 block (missing base marker)')
+        i += 1
+        while i < n and not lines[i].startswith('======='):
+            base.append(lines[i])
+            i += 1
+        if i >= n:
+            raise SystemExit('error: malformed diff3 block (missing separator marker)')
+        i += 1
+        while i < n and not lines[i].startswith('>>>>>>>'):
+            theirs.append(lines[i])
+            i += 1
+        if i >= n:
+            raise SystemExit('error: malformed diff3 block (missing end marker)')
+        i += 1
+
+        # Reject hash mismatches for the same (module, version) across any side.
+        hunk_hashes = {}
+        for side_line in base + ours + theirs:
+            if not side_line:
+                continue
+            mod, ver, digest = parse_line(side_line)
+            prev = hunk_hashes.get((mod, ver))
+            if prev is not None and prev != digest:
+                raise SystemExit(f'error: conflicting go.sum hashes for {mod} {ver}')
+            hunk_hashes[(mod, ver)] = digest
+
+        base_set = {ln for ln in base if ln}
+        ours_set = {ln for ln in ours if ln}
+        theirs_set = {ln for ln in theirs if ln}
+        combined = (
+            (base_set & ours_set & theirs_set)
+            | (ours_set - base_set)
+            | (theirs_set - base_set)
+        )
+        out.extend(sorted(combined, key=sort_key))
+    elif line.startswith(('|||||||', '=======', '>>>>>>>')):
+        raise SystemExit(f'error: unexpected conflict marker in go.sum: {line!r}')
+    else:
+        out.append(line)
+        i += 1
+
+seen_hashes = {}
+deduped = []
+for ln in out:
+    if not ln:
+        continue
+    mod, ver, digest = parse_line(ln)
+    key = (mod, ver)
+    prev = seen_hashes.get(key)
+    if prev is not None:
+        if prev != digest:
+            raise SystemExit(f'error: conflicting go.sum hashes for {mod} {ver}')
+        continue
+    seen_hashes[key] = digest
+    deduped.append(ln)
+
+with open(out_path, 'w', encoding='utf-8') as f:
+    if deduped:
+        f.write('\n'.join(deduped) + '\n')
+PY
+
+  rm -rf "$tmp_dir"
+  return "$status"
+}
+
 merge_upstream() {
   local upstream_ref=$1
   local merge_status
@@ -180,6 +331,8 @@ merge_upstream() {
 
 continue_rebase() {
   local rebase_status
+  local conflicted_file
+  local conflicts=()
 
   set +e
   GIT_EDITOR=true git rebase "$PREPARED_MAIN_BRANCH" >&2
@@ -192,13 +345,43 @@ continue_rebase() {
       die 'custom branch rebase failed without a resolvable conflict'
     fi
 
-    if ! only_version_conflicted; then
+    conflicts=()
+    while IFS= read -r conflicted_file; do
+      [[ -n $conflicted_file ]] || continue
+      conflicts+=("$conflicted_file")
+    done < <(git diff --name-only --diff-filter=U)
+
+    if (( ${#conflicts[@]} == 0 )); then
       git rebase --abort >/dev/null 2>&1 || true
-      die 'custom branch rebase has conflicts outside the VERSION file'
+      die 'custom branch rebase failed with no conflicted files'
     fi
 
-    git show "$PREPARED_MAIN_BRANCH:$VERSION_FILE" >"$VERSION_FILE"
-    git add "$VERSION_FILE"
+    for conflicted_file in "${conflicts[@]}"; do
+      case "$conflicted_file" in
+        "$VERSION_FILE" | "$GO_SUM_FILE")
+          ;;
+        *)
+          git rebase --abort >/dev/null 2>&1 || true
+          die "custom branch rebase has conflicts outside allowed files: $conflicted_file"
+          ;;
+      esac
+    done
+
+    for conflicted_file in "${conflicts[@]}"; do
+      case "$conflicted_file" in
+        "$VERSION_FILE")
+          git show "$PREPARED_MAIN_BRANCH:$VERSION_FILE" >"$VERSION_FILE"
+          git add "$VERSION_FILE"
+          ;;
+        "$GO_SUM_FILE")
+          if ! resolve_go_sum_conflict; then
+            git rebase --abort >/dev/null 2>&1 || true
+            die "failed to resolve $GO_SUM_FILE conflict automatically"
+          fi
+          git add "$GO_SUM_FILE"
+          ;;
+      esac
+    done
 
     set +e
     if git diff --cached --quiet; then

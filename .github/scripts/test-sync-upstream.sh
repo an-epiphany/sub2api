@@ -206,6 +206,304 @@ EOF
       commit_all "$seed" 'upstream websocket hash'
       git -C "$seed" push -q upstream HEAD:main
       ;;
+    rebase-go-mod)
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	github.com/zeromicro/go-zero v1.9.4
+	go.uber.org/zap v1.24.0
+	golang.org/x/crypto v0.58.0
+	google.golang.org/grpc v1.83.2
+	google.golang.org/protobuf v1.36.11
+)
+
+require (
+	github.com/cpuguy83/dockercfg v0.3.2 // indirect
+	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
+	go.opentelemetry.io/otel v1.44.0 // indirect
+	golang.org/x/tools v0.51.0 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+)
+EOF
+      commit_all "$seed" 'base go.mod'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	github.com/zeromicro/go-zero v1.9.4
+	go.opentelemetry.io/otel v1.44.0
+	go.uber.org/zap v1.28.0
+	golang.org/x/crypto v0.58.0
+	google.golang.org/grpc v1.83.2
+	google.golang.org/protobuf v1.36.11
+)
+
+require (
+	github.com/cpuguy83/dockercfg v0.3.2 // indirect
+	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
+	golang.org/x/tools v0.51.0 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+)
+EOF
+      commit_all "$seed" 'custom otlp go.mod'
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	github.com/zeromicro/go-zero v1.9.4
+	go.opentelemetry.io/otel v1.47.0
+	go.uber.org/zap v1.28.0
+	golang.org/x/crypto v0.58.0
+	google.golang.org/grpc v1.83.2
+	google.golang.org/protobuf v1.36.12
+)
+
+require (
+	github.com/cpuguy83/dockercfg v0.3.2 // indirect
+	golang.org/x/tools v0.51.0 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
+)
+EOF
+      commit_all "$seed" 'custom bump otlp go.mod'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.5
+
+require (
+	github.com/zeromicro/go-zero v1.9.4
+	go.uber.org/zap v1.24.0
+	golang.org/x/crypto v0.60.0
+	google.golang.org/grpc v1.84.0
+	google.golang.org/protobuf v1.36.12
+)
+
+require (
+	github.com/cpuguy83/dockercfg v0.4.0 // indirect
+	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
+	go.opentelemetry.io/otel v1.44.0 // indirect
+	golang.org/x/tools v0.52.0 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+)
+EOF
+      commit_all "$seed" 'upstream 0.1.163 go.mod'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
+    rebase-go-mod-version-conflict)
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+	golang.org/x/crypto v0.58.0
+)
+EOF
+      commit_all "$seed" 'base go.mod'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.28.0
+	golang.org/x/crypto v0.58.0
+)
+EOF
+      commit_all "$seed" 'custom zap bump'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.27.0
+	golang.org/x/crypto v0.60.0
+)
+EOF
+      commit_all "$seed" 'upstream zap bump'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
+    rebase-go-mod-modify-delete)
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+)
+
+require (
+	go.opentelemetry.io/otel v1.44.0 // indirect
+)
+EOF
+      commit_all "$seed" 'base go.mod'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.opentelemetry.io/otel v1.44.0
+	go.uber.org/zap v1.24.0
+)
+
+require (
+)
+EOF
+      commit_all "$seed" 'custom promote otel'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+)
+
+require (
+	go.opentelemetry.io/otel v1.46.0 // indirect
+)
+EOF
+      commit_all "$seed" 'upstream bump indirect otel'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
+    rebase-go-mod-outside-require)
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+)
+EOF
+      commit_all "$seed" 'base go.mod'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.6
+
+require (
+	go.uber.org/zap v1.24.0
+)
+EOF
+      commit_all "$seed" 'custom go version'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.5
+
+require (
+	go.uber.org/zap v1.24.0
+)
+EOF
+      commit_all "$seed" 'upstream go version'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
+    rebase-go-mod-duplicate-module)
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+)
+
+require (
+	golang.org/x/tools v0.51.0 // indirect
+)
+EOF
+      commit_all "$seed" 'base go.mod'
+      base_sha=$(git -C "$seed" rev-parse HEAD)
+      git -C "$seed" push -q origin main
+      git -C "$seed" push -q upstream main
+
+      git -C "$seed" switch -q -c custom-main "$base_sha"
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+)
+
+require (
+	golang.org/x/tools v0.51.0 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+)
+EOF
+      commit_all "$seed" 'custom add indirect genproto api'
+      git -C "$seed" push -q origin custom-main
+
+      git -C "$seed" switch -q -C upstream-main "$base_sha"
+      write_version "$seed" 0.1.163
+      cat >"$seed/backend/go.mod" <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.4
+
+require (
+	go.uber.org/zap v1.24.0
+	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa
+)
+
+require (
+	golang.org/x/tools v0.52.0 // indirect
+)
+EOF
+      commit_all "$seed" 'upstream add direct genproto api and bump tools'
+      git -C "$seed" push -q upstream HEAD:main
+      ;;
     *)
       printf 'unknown fixture mode: %s\n' "$mode" >&2
       return 1
@@ -427,6 +725,63 @@ EOF
 
 test_rebase_go_sum_hash_mismatch_fails() {
   create_fixture rebase-go-sum-hash-mismatch rebase-go-sum-hash-mismatch
+  assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
+}
+
+test_rebase_go_mod_conflict() {
+  local output
+  local custom_sha
+  local actual_mod
+  local expected_mod
+
+  create_fixture rebase-go-mod rebase-go-mod
+  output="$TMP_ROOT/rebase-go-mod-output"
+  run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test >"$output"
+
+  custom_sha=$(value_for prepared_custom_sha "$output")
+  actual_mod=$(git -C "$FIXTURE_RUNNER" show "$custom_sha:backend/go.mod")
+  expected_mod=$(cat <<'EOF'
+module github.com/Wei-Shaw/sub2api
+
+go 1.27.5
+
+require (
+	github.com/zeromicro/go-zero v1.9.4
+	go.opentelemetry.io/otel v1.47.0
+	go.uber.org/zap v1.28.0
+	golang.org/x/crypto v0.60.0
+	google.golang.org/grpc v1.84.0
+	google.golang.org/protobuf v1.36.12
+)
+
+require (
+	github.com/cpuguy83/dockercfg v0.4.0 // indirect
+	golang.org/x/tools v0.52.0 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
+)
+EOF
+)
+  assert_eq "$expected_mod" "$actual_mod"
+}
+
+test_rebase_go_mod_version_conflict_fails() {
+  create_fixture rebase-go-mod-version-conflict rebase-go-mod-version-conflict
+  assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
+}
+
+test_rebase_go_mod_modify_delete_fails() {
+  create_fixture rebase-go-mod-modify-delete rebase-go-mod-modify-delete
+  assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
+}
+
+test_rebase_go_mod_outside_require_fails() {
+  create_fixture rebase-go-mod-outside-require rebase-go-mod-outside-require
+  assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
+}
+
+test_rebase_go_mod_duplicate_module_fails() {
+  create_fixture rebase-go-mod-duplicate-module rebase-go-mod-duplicate-module
   assert_fails run_prepare "$FIXTURE_RUNNER" 0.1.163 automation/upstream-sync-test
 }
 
@@ -678,6 +1033,11 @@ test_merge_version_conflict
 test_rebase_version_conflict
 test_rebase_go_sum_conflict
 test_rebase_go_sum_hash_mismatch_fails
+test_rebase_go_mod_conflict
+test_rebase_go_mod_version_conflict_fails
+test_rebase_go_mod_modify_delete_fails
+test_rebase_go_mod_outside_require_fails
+test_rebase_go_mod_duplicate_module_fails
 test_source_conflict_fails
 test_atomic_publication
 test_tag_release_notes_round_trip

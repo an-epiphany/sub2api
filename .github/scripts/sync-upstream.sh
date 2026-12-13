@@ -3,6 +3,7 @@
 set -euo pipefail
 
 VERSION_FILE=backend/cmd/server/VERSION
+GO_MOD_FILE=backend/go.mod
 GO_SUM_FILE=backend/go.sum
 MAIN_BRANCH=main
 CUSTOM_BRANCH=custom-main
@@ -154,6 +155,198 @@ only_version_conflicted() {
 
   conflicts=$(git diff --name-only --diff-filter=U)
   [[ $conflicts == "$VERSION_FILE" ]]
+}
+
+resolve_go_mod_conflict() {
+  local tmp_dir
+  local merge_status=0
+  local status=0
+
+  git cat-file -e ":1:${GO_MOD_FILE}" 2>/dev/null || return 1
+  git cat-file -e ":2:${GO_MOD_FILE}" 2>/dev/null || return 1
+  git cat-file -e ":3:${GO_MOD_FILE}" 2>/dev/null || return 1
+
+  tmp_dir=$(mktemp -d)
+  if ! git show ":1:${GO_MOD_FILE}" >"$tmp_dir/base" \
+      || ! git show ":2:${GO_MOD_FILE}" >"$tmp_dir/ours" \
+      || ! git show ":3:${GO_MOD_FILE}" >"$tmp_dir/theirs"; then
+    rm -rf "$tmp_dir"
+    return 1
+  fi
+
+  cp "$tmp_dir/ours" "$tmp_dir/merged"
+  set +e
+  git merge-file --diff3 "$tmp_dir/merged" "$tmp_dir/base" "$tmp_dir/theirs" >&2
+  merge_status=$?
+  set -e
+  if (( merge_status < 0 || merge_status > 127 )); then
+    rm -rf "$tmp_dir"
+    return 1
+  fi
+
+  python3 - "$tmp_dir/merged" "$GO_MOD_FILE" <<'PY' || status=$?
+import re
+import sys
+
+merged_path, out_path = sys.argv[1], sys.argv[2]
+
+MOD_PATH_RE = r'[A-Za-z0-9._~/-]+'
+SEMVER_RE = r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?'
+REQUIRE_ENTRY_RE = re.compile(
+    rf'^\t({MOD_PATH_RE})\s+({SEMVER_RE})(?:\s+(//\s*indirect))?$'
+)
+OPEN_REQUIRE_RE = re.compile(r'^require\s*\($')
+OPEN_OTHER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*\s*\($')
+EMPTY_BLOCK_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)$')
+
+
+def strip_comment(line):
+    idx = line.find('//')
+    return line[:idx].strip() if idx != -1 else line.strip()
+
+
+def update_block_state(block_kind, line):
+    code = strip_comment(line)
+    if not code:
+        return block_kind
+    if block_kind is None:
+        if EMPTY_BLOCK_RE.match(code):
+            return None
+        if OPEN_REQUIRE_RE.match(code):
+            return 'require'
+        if OPEN_OTHER_RE.match(code):
+            return 'other'
+        if code == ')':
+            raise SystemExit('error: unexpected closing parenthesis in go.mod')
+        return None
+    if code == ')':
+        return None
+    if OPEN_REQUIRE_RE.match(code) or OPEN_OTHER_RE.match(code):
+        raise SystemExit(f'error: unexpected nested block in go.mod: {line!r}')
+    return block_kind
+
+
+def parse_require_entry(line):
+    match = REQUIRE_ENTRY_RE.match(line)
+    if not match:
+        raise SystemExit(f'error: unsupported go.mod conflict line: {line!r}')
+    mod, ver, indirect = match.group(1), match.group(2), match.group(3)
+    if mod.startswith('/') or '//' in mod:
+        raise SystemExit(f'error: invalid go.mod module path: {mod!r}')
+    return mod, (ver, bool(indirect))
+
+
+def parse_side(side_lines, side_name):
+    entries = {}
+    for ln in side_lines:
+        mod, val = parse_require_entry(ln)
+        if mod in entries:
+            raise SystemExit(
+                f'error: duplicate go.mod module {mod} in {side_name} hunk'
+            )
+        entries[mod] = val
+    return entries
+
+
+with open(merged_path, 'r', encoding='utf-8') as f:
+    lines = f.read().splitlines()
+
+out = []
+block_kind = None
+i = 0
+n = len(lines)
+while i < n:
+    line = lines[i]
+    if line.startswith('<<<<<<<'):
+        if block_kind != 'require':
+            raise SystemExit('error: go.mod conflict outside require block')
+        i += 1
+        ours, base, theirs = [], [], []
+        while i < n and not lines[i].startswith('|||||||'):
+            ours.append(lines[i])
+            i += 1
+        if i >= n:
+            raise SystemExit('error: malformed diff3 block (missing base marker)')
+        i += 1
+        while i < n and not lines[i].startswith('======='):
+            base.append(lines[i])
+            i += 1
+        if i >= n:
+            raise SystemExit('error: malformed diff3 block (missing separator marker)')
+        i += 1
+        while i < n and not lines[i].startswith('>>>>>>>'):
+            theirs.append(lines[i])
+            i += 1
+        if i >= n:
+            raise SystemExit('error: malformed diff3 block (missing end marker)')
+        i += 1
+
+        base_map = parse_side(base, 'base')
+        ours_map = parse_side(ours, 'ours')
+        theirs_map = parse_side(theirs, 'theirs')
+
+        for mod in sorted(base_map.keys() | ours_map.keys() | theirs_map.keys()):
+            b = base_map.get(mod)
+            o = ours_map.get(mod)
+            t = theirs_map.get(mod)
+            if o == t:
+                chosen = o
+            elif o == b:
+                chosen = t
+            elif t == b:
+                chosen = o
+            else:
+                raise SystemExit(
+                    f'error: conflicting go.mod changes for {mod}: '
+                    f'base={b} ours={o} theirs={t}'
+                )
+            if chosen is not None:
+                ver, is_indirect = chosen
+                suffix = ' // indirect' if is_indirect else ''
+                out.append(f'\t{mod} {ver}{suffix}')
+    elif line.startswith(('|||||||', '=======', '>>>>>>>')):
+        raise SystemExit(f'error: unexpected conflict marker in go.mod: {line!r}')
+    else:
+        block_kind = update_block_state(block_kind, line)
+        out.append(line)
+        i += 1
+
+if block_kind is not None:
+    raise SystemExit('error: unclosed block in merged go.mod')
+
+# Verify no module is required more than once across the entire go.mod.
+seen_mods = set()
+verify_block = None
+for ln in out:
+    prev_block = verify_block
+    verify_block = update_block_state(verify_block, ln)
+    if prev_block == 'require' and verify_block == 'require':
+        code = strip_comment(ln)
+        if not code:
+            continue
+        parts = code.split()
+        if len(parts) < 2:
+            raise SystemExit(f'error: malformed require line in merged go.mod: {ln!r}')
+        mod = parts[0].strip('"')
+        if mod in seen_mods:
+            raise SystemExit(f'error: duplicate require entry in merged go.mod: {mod}')
+        seen_mods.add(mod)
+    elif prev_block is None and verify_block is None:
+        code = strip_comment(ln)
+        parts = code.split()
+        if len(parts) >= 3 and parts[0] == 'require' and parts[1] != '(':
+            mod = parts[1].strip('"')
+            if mod in seen_mods:
+                raise SystemExit(f'error: duplicate require entry in merged go.mod: {mod}')
+            seen_mods.add(mod)
+
+with open(out_path, 'w', encoding='utf-8') as f:
+    if out:
+        f.write('\n'.join(out) + '\n')
+PY
+
+  rm -rf "$tmp_dir"
+  return "$status"
 }
 
 resolve_go_sum_conflict() {
@@ -358,7 +551,7 @@ continue_rebase() {
 
     for conflicted_file in "${conflicts[@]}"; do
       case "$conflicted_file" in
-        "$VERSION_FILE" | "$GO_SUM_FILE")
+        "$VERSION_FILE" | "$GO_MOD_FILE" | "$GO_SUM_FILE")
           ;;
         *)
           git rebase --abort >/dev/null 2>&1 || true
@@ -372,6 +565,13 @@ continue_rebase() {
         "$VERSION_FILE")
           git show "$PREPARED_MAIN_BRANCH:$VERSION_FILE" >"$VERSION_FILE"
           git add "$VERSION_FILE"
+          ;;
+        "$GO_MOD_FILE")
+          if ! resolve_go_mod_conflict; then
+            git rebase --abort >/dev/null 2>&1 || true
+            die "failed to resolve $GO_MOD_FILE conflict automatically"
+          fi
+          git add "$GO_MOD_FILE"
           ;;
         "$GO_SUM_FILE")
           if ! resolve_go_sum_conflict; then

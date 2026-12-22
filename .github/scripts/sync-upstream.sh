@@ -713,6 +713,58 @@ cleanup_candidates() {
   return "$status"
 }
 
+# Succeeds (printing comma-separated job names) only when every non-passing job
+# in a completed workflow attempt was cancelled before acquiring a runner (e.g.
+# GitHub hosted macOS arm64 capacity timeout) and at least one other job passed.
+retryable_ci_failure() {
+  python3 -c '
+import json
+import sys
+
+try:
+    payload = json.load(sys.stdin)
+except json.JSONDecodeError as exc:
+    raise SystemExit(f"error: invalid jobs JSON: {exc}")
+
+if isinstance(payload, dict) and "jobs" in payload:
+    jobs = payload["jobs"]
+elif isinstance(payload, list):
+    jobs = payload
+else:
+    raise SystemExit("error: expected jobs JSON array or object with jobs key")
+
+if not isinstance(jobs, list) or not jobs:
+    raise SystemExit(1)
+
+succeeded = 0
+unacquired = []
+for job in jobs:
+    if not isinstance(job, dict):
+        raise SystemExit(1)
+    if job.get("status") != "completed":
+        raise SystemExit(1)
+    conclusion = job.get("conclusion")
+    if conclusion == "success":
+        succeeded += 1
+        continue
+    if conclusion == "skipped":
+        continue
+    runner_name = (job.get("runner_name") or "").strip()
+    steps = job.get("steps")
+    steps_empty = steps is None or (isinstance(steps, list) and len(steps) == 0)
+    if conclusion == "cancelled" and runner_name == "" and steps_empty:
+        name = (job.get("name") or "<unnamed>").strip() or "<unnamed>"
+        unacquired.append(name)
+        continue
+    raise SystemExit(1)
+
+if succeeded == 0 or not unacquired:
+    raise SystemExit(1)
+
+print(",".join(unacquired))
+'
+}
+
 command=${1:-}
 shift || true
 
@@ -748,6 +800,10 @@ case "$command" in
   cleanup-candidates)
     [[ $# == 0 ]] || die 'cleanup-candidates takes no arguments'
     cleanup_candidates
+    ;;
+  retryable-ci-failure)
+    [[ $# == 0 ]] || die 'retryable-ci-failure takes no arguments'
+    retryable_ci_failure
     ;;
   *)
     die "unknown command: ${command:-<empty>}"

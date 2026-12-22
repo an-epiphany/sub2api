@@ -605,6 +605,72 @@ assert_missing_bare_ref() {
   fi
 }
 
+test_retryable_ci_failure() {
+  local retryable
+
+  # Unacquired hosted runner cancellation alongside passing jobs is retryable.
+  retryable=$("$SCRIPT" retryable-ci-failure <<'JSON'
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "golangci-lint", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 2", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []}
+]
+JSON
+  )
+  assert_eq "shell" "$retryable"
+
+  # Object wrapper with {"jobs": [...]} and skipped jobs are accepted too.
+  retryable=$("$SCRIPT" retryable-ci-failure <<'JSON'
+{
+  "jobs": [
+    {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+    {"name": "optional", "status": "completed", "conclusion": "skipped", "runner_name": "", "steps": []},
+    {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": null, "steps": []}
+  ]
+}
+JSON
+  )
+  assert_eq "shell" "$retryable"
+
+  # Any real failure must NOT be retried even if another job was unacquired.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "failure", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []}
+]
+JSON' _ "$SCRIPT"
+
+  # Cancelled job that already acquired a runner or ran steps must NOT be retried.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "GitHub Actions 2", "steps": [{"name": "Set up job"}]}
+]
+JSON' _ "$SCRIPT"
+
+  # Whole run cancelled before any job passed must NOT be retried.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []}
+]
+JSON' _ "$SCRIPT"
+
+  # In-progress jobs or all-passing runs are not retryable failures.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "in_progress", "conclusion": null, "runner_name": "", "steps": []}
+]
+JSON' _ "$SCRIPT"
+
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]}
+]
+JSON' _ "$SCRIPT"
+}
+
 test_version_state() {
   local latest
 
@@ -1007,6 +1073,8 @@ test_orchestration_contract() {
   rg -Fq 'event=push' "$workflow"
   rg -Fq 'event=workflow_dispatch' "$workflow"
   rg -q 'gh run watch' "$workflow"
+  rg -Fq '.github/scripts/sync-upstream.sh retryable-ci-failure' "$workflow"
+  rg -Fq 'gh run rerun "$run_id" --failed' "$workflow"
   rg -q 'gh release view' "$workflow"
   rg -Fq "printf 'Sync upstream %s\\n\\n'" "$workflow"
   rg -Fq '.github/scripts/sync-upstream.sh render-custom-notes \' "$workflow"
@@ -1024,6 +1092,72 @@ test_orchestration_contract() {
     printf 'workflow still uses the built-in token for gh commands\n' >&2
     return 1
   fi
+}
+
+test_retryable_ci_failure() {
+  local retryable
+
+  # Unacquired hosted runner cancellation alongside passing jobs is retryable.
+  retryable=$("$SCRIPT" retryable-ci-failure <<'JSON'
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "golangci-lint", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 2", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []}
+]
+JSON
+  )
+  assert_eq "shell" "$retryable"
+
+  # Object wrapper with {"jobs": [...]} and skipped jobs are accepted too.
+  retryable=$("$SCRIPT" retryable-ci-failure <<'JSON'
+{
+  "jobs": [
+    {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+    {"name": "optional", "status": "completed", "conclusion": "skipped", "runner_name": "", "steps": []},
+    {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": null, "steps": []}
+  ]
+}
+JSON
+  )
+  assert_eq "shell" "$retryable"
+
+  # Any real failure must NOT be retried even if another job was unacquired.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "failure", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []}
+]
+JSON' _ "$SCRIPT"
+
+  # Cancelled job that already acquired a runner or ran steps must NOT be retried.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "GitHub Actions 2", "steps": [{"name": "Set up job"}]}
+]
+JSON' _ "$SCRIPT"
+
+  # Whole run cancelled before any job passed must NOT be retried.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []},
+  {"name": "shell", "status": "completed", "conclusion": "cancelled", "runner_name": "", "steps": []}
+]
+JSON' _ "$SCRIPT"
+
+  # In-progress jobs or all-passing runs are not retryable failures.
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]},
+  {"name": "shell", "status": "in_progress", "conclusion": null, "runner_name": "", "steps": []}
+]
+JSON' _ "$SCRIPT"
+
+  assert_fails bash -c '"$1" retryable-ci-failure <<'\''JSON'\''
+[
+  {"name": "test", "status": "completed", "conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{"name": "Run"}]}
+]
+JSON' _ "$SCRIPT"
 }
 
 test_version_state
@@ -1050,4 +1184,5 @@ test_custom_release_notes_rejects_missing_or_empty_file
 test_custom_release_notes_source
 test_workflow_entry_points
 test_orchestration_contract
+test_retryable_ci_failure
 printf 'all sync-upstream tests passed\n'

@@ -171,8 +171,49 @@ jobs:
             echo "Backend CI run did not appear within five minutes" >&2
             exit 1
           }
-          echo "Watching Backend CI run ${run_id}"
-          gh run watch "$run_id" --exit-status --interval 10
+
+          max_reruns=5
+          rerun_count=0
+          while true; do
+            echo "Watching Backend CI run ${run_id} (rerun ${rerun_count}/${max_reruns})"
+            if gh run watch "$run_id" --exit-status --interval 10; then
+              break
+            fi
+
+            if (( rerun_count >= max_reruns )); then
+              echo "Backend CI run ${run_id} failed after ${rerun_count} reruns" >&2
+              exit 1
+            fi
+
+            current_attempt=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.run_attempt // 1')
+            jobs_json=$(gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/attempts/${current_attempt}/jobs?per_page=100" \
+              --jq '.jobs[]' | jq -s '.')
+            retryable_jobs=$(.github/scripts/sync-upstream.sh retryable-ci-failure <<<"$jobs_json" || true)
+            if [[ -z $retryable_jobs ]]; then
+              echo "Backend CI run ${run_id} failed with non-retryable job failures" >&2
+              exit 1
+            fi
+
+            rerun_count=$((rerun_count + 1))
+            echo "Retrying Backend CI run ${run_id} failed jobs (${rerun_count}/${max_reruns}) after unacquired runner cancellation: ${retryable_jobs}"
+            gh run rerun "$run_id" --failed
+
+            # Wait for run_attempt to advance so gh run watch does not immediately
+            # observe the completed previous attempt.
+            next_attempt=$current_attempt
+            for _ in $(seq 1 30); do
+              sleep 3
+              next_attempt=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.run_attempt // 1')
+              if (( next_attempt > current_attempt )); then
+                break
+              fi
+            done
+            if (( next_attempt <= current_attempt )); then
+              echo "Backend CI run ${run_id} did not advance run_attempt after rerun request" >&2
+              exit 1
+            fi
+          done
 
       - name: Build tag message
         if: steps.inspect.outputs.decision == 'prepare'
